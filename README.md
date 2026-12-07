@@ -7,7 +7,8 @@ Extracted from **Samsung Mobile Open Source** `SM-E225F_SWA_13_Opensource.zip`
   `mt6768-general_variant`. NOT Lineage `mt6768-unifiedk414_lineage_defconfig`.
 - `platform/` Samsung Android-13 **platform modules** (art, system, external,
   frameworks, libcore, vendor + `build_64bit.sh`) to overlay onto AOSP. NOT a
-  complete Android platform tree.
+  complete Android platform tree. Full import: **13,981 files**, commit
+  `125142eb` (`git ls-tree -r origin/main --name-only | grep -c '^platform/'`).
 - `README_Kernel.txt`, `README_Platform.txt` original Samsung instructions
   (GCC aarch64-linux-android-4.9 + clang-r383902, `f22_defconfig`, Android 13).
 

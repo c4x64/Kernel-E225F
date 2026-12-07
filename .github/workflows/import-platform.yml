@@ -1,0 +1,75 @@
+name: import-platform
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: clone target
+        run: |
+          git clone "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" work
+      - name: download Samsung source zip
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-pip unzip
+          pip install -q requests beautifulsoup4
+          python3 - <<'PY'
+import requests, os, re, sys
+from bs4 import BeautifulSoup
+from urllib.parse import quote
+s = requests.Session()
+base = "https://opensource.samsung.com"
+r = s.get(base + "/uploadSearch?searchValue=" + quote("SM-E225F"), timeout=60)
+tbl = BeautifulSoup(r.content, "html.parser").find_all("table", class_="tbl-downList")[0]
+rows = []
+for row in tbl.find_all("tr", class_=""):
+    td = row.find_all("td")
+    if len(td) < 6: continue
+    ver = td[2].text.strip()
+    try: uid = td[5].find("a")["href"].split("'")[1]
+    except Exception: continue
+    rows.append((ver, uid))
+print("rows:", rows)
+pref = [x for x in rows if "E225FXXS" in x[0]]
+ver, uid = max(pref or rows)
+print("selected", ver, uid)
+m = s.get(f"{base}/downSrcMPop?uploadId={uid}", timeout=60)
+soup = BeautifulSoup(m.content, "html.parser")
+data = {
+  "uploadId": uid,
+  "downloadPurpose": "AOP",
+  "attachIds": soup.find_all("input", type="checkbox")[1]["id"],
+  "_csrf": soup.find_all(attrs={"name": "_csrf"})[0]["value"],
+  "token": soup.find_all(id="token")[0]["value"].encode("utf-8"),
+}
+h = {"User-Agent": "Mozilla/5.0", "Content-Type": "application/x-www-form-urlencoded"}
+d = s.post(base + "/downSrcCode", data=data, headers=h, stream=True, timeout=120)
+name = d.headers["Content-Disposition"].split("=")[1][1:].replace('"','').replace(";","")
+print("file", name, d.headers.get("Content-Length"))
+with open(name, "wb") as f:
+    for c in d.iter_content(1 << 20):
+        f.write(c)
+open("dlname", "w").write(name)
+PY
+      - name: extract platform
+        run: |
+          set -eux
+          F="$(cat dlname)"
+          unzip -q "$F" -d /tmp/src
+          find /tmp/src -maxdepth 2 -type d | head -20
+          P="$(find /tmp/src -maxdepth 2 -type d -iname 'Platform' | head -1)"
+          test -n "$P"
+          mkdir -p work/platform
+          rsync -a "$P/" work/platform/
+          echo "platform files: $(find work/platform -type f | wc -l)"
+      - name: commit and push
+        working-directory: work
+        run: |
+          git config user.name "stock-bot"
+          git config user.email "ci@localhost"
+          git add -A -f platform
+          git commit -m "stock: add platform/ from Samsung Open Source release (SWA13)" || true
+          git push origin HEAD:main
